@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Midnight Chess V:0.1</title>
+<style>
+  :root {
+    --bg-color: #0b0f19;
+    --board-light: #64748b;
+    --board-dark: #1e293b;
+    --accent: #eab308;
+    --text: #f8fafc;
+    --cell-size: calc(min(90vw, 600px) / 8);
+  }
+
+  body { 
+    font-family: 'Segoe UI', system-ui, sans-serif; 
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: var(--bg-color); color: var(--text); margin: 0; min-height: 100vh;
+    user-select: none; -webkit-user-select: none;
+  }
+
+  .hud {
+    width: calc(var(--cell-size) * 8);
+    display: flex; justify-content: space-between; align-items: center;
+    margin: 10px 0; font-size: 1.1rem; font-weight: 600;
+  }
+  .timer {
+    background: rgba(255, 255, 255, 0.1); padding: 5px 12px; 
+    border-radius: 6px; font-variant-numeric: tabular-nums;
+  }
+  .active-timer { color: var(--accent); background: rgba(234, 179, 8, 0.2); box-shadow: 0 0 10px rgba(234, 179, 8, 0.3); }
+
+  #board { 
+    position: relative; width: calc(var(--cell-size) * 8); height: calc(var(--cell-size) * 8);
+    border-radius: 12px; overflow: hidden; box-shadow: 0 15px 50px rgba(0,0,0,0.8), 0 0 0 2px rgba(255,255,255,0.1);
+    background: var(--board-dark); cursor: pointer; touch-action: none;
+  }
+  
+  .cells-layer, .pieces-layer, .highlights-layer {
+    position: absolute; inset: 0; display: grid; 
+    grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+    pointer-events: none;
+  }
+
+  .cell-dark { background: radial-gradient(circle at center, #334155, #1e293b); }
+  .cell-light { background: radial-gradient(circle at center, #94a3b8, #64748b); }
+  
+  .cell-selected { position: relative; }
+  .cell-selected::after {
+    content: ''; position: absolute; inset: 0; background: rgba(234, 179, 8, 0.5); z-index: 1;
+  }
+
+  .piece { 
+    position: absolute; top: 0; left: 0;
+    width: var(--cell-size); height: var(--cell-size);
+    display: flex; align-items: center; justify-content: center;
+    font-size: calc(var(--cell-size) * 0.70);
+    transition: transform 0.3s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.2s ease;
+    will-change: transform; transform-style: preserve-3d; backface-visibility: hidden;
+    font-family: "Arial", sans-serif; pointer-events: none;
+  }
+
+  .white-piece { 
+    color: #f8fafc; 
+    text-shadow: 0 1px 0 #cbd5e1, 0 2px 0 #94a3b8, 0 3px 0 #64748b, 0 4px 0 #475569, 0 8px 10px rgba(0,0,0,0.4), 0 15px 20px rgba(0,0,0,0.3);
+  }
+
+  .black-piece { 
+    color: #111827; 
+    text-shadow: 0 -1px 0 rgba(255,255,255,0.1), 0 1px 0 #0f172a, 0 2px 0 #020617, 0 3px 0 #000000, 0 8px 10px rgba(0,0,0,0.6), 0 15px 20px rgba(0,0,0,0.5);
+  }
+
+  .move-dot { 
+    width: 25%; height: 25%; border-radius: 50%; background: rgba(234, 179, 8, 0.8); margin: auto; box-shadow: 0 4px 10px rgba(0,0,0,0.5); z-index: 5;
+  }
+  .move-capture {
+    width: 80%; height: 80%; border-radius: 50%; border: calc(var(--cell-size)*0.1) solid rgba(234, 179, 8, 0.8); margin: auto; box-sizing: border-box; box-shadow: inset 0 4px 10px rgba(0,0,0,0.3), 0 4px 10px rgba(0,0,0,0.3); z-index: 5;
+  }
+
+  #modal-overlay {
+    position: fixed; inset: 0; background: rgba(11, 15, 25, 0.85); backdrop-filter: blur(10px);
+    display: flex; align-items: center; justify-content: center; z-index: 100;
+  }
+  .menu-box {
+    background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(255,255,255,0.1);
+    padding: 40px; border-radius: 16px; text-align: center; width: 300px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.8);
+  }
+  .menu-box h1 { margin: 0 0 10px 0; color: var(--accent); font-size: 28px; }
+  .menu-box p { margin: 0 0 25px 0; color: #cbd5e1; font-size: 16px; }
+  .setting { margin-bottom: 20px; text-align: left; }
+  .setting label { display: block; margin-bottom: 5px; font-size: 14px; color: #94a3b8; }
+  .setting select { width: 100%; padding: 10px; border-radius: 8px; background: #0f172a; color: white; border: 1px solid #334155; outline: none; font-size: 16px; }
+  .btn-play {
+    width: 100%; padding: 14px; border: none; border-radius: 8px; font-size: 18px;
+    background: var(--accent); color: #000; font-weight: bold; cursor: pointer;
+    transition: transform 0.1s, background 0.2s;
+  }
+  .btn-play:hover { background: #fde047; transform: translateY(-2px); }
+  .btn-play:active { transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<div id="modal-overlay">
+  <div class="menu-box">
+    <h1 id="menu-title">Midnight Chess</h1>
+    <p id="menu-subtitle">Сыграйте партию с ИИ</p>
+    
+    <div class="setting">
+      <label>Контроль времени:</label>
+      <select id="time-select">
+        <option value="60">1 минута (Пуля)</option>
+        <option value="180">3 минуты (Блиц)</option>
+        <option value="300" selected>5 минут</option>
+        <option value="600">10 минут (Рапид)</option>
+      </select>
+    </div>
+
+    <div class="setting">
+      <label>Уровень ИИ (ELO):</label>
+      <select id="elo-select">
+        <option value="150">150 ELO (Новичок)</option>
+        <option value="500">500 ELO (Любитель)</option>
+        <option value="1000" selected>1000 ELO (Опытный)</option>
+        <option value="2000">2000 ELO (Мастер)</option>
+      </select>
+    </div>
+
+    <button id="start-btn" class="btn-play">ИГРАТЬ</button>
+  </div>
+</div>
+
+<div class="hud">
+  <div>🤖 Бот (<span id="hud-elo">1000</span>)</div>
+  <div class="timer" id="timer-b">05:00</div>
+</div>
+
+<div id="board">
+  <div class="cells-layer" id="cells-layer"></div>
+  <div class="highlights-layer" id="highlights-layer"></div>
+  <div class="pieces-layer" id="pieces-layer"></div>
+</div>
+
+<div class="hud">
+  <div>👤 Игрок</div>
+  <div class="timer" id="timer-w">05:00</div>
+</div>
+
+<script>
+const piecesChars = { r:'♜',n:'♞',b:'♝',q:'♛',k:'♚',p:'♟', R:'♜',N:'♞',B:'♝',Q:'♛',K:'♚',P:'♟' };
+let position = [];
+let turn = 'white';
+let selected = null;
+let movesHighlight = [];
+let castling = { wK: true, wQ: true, bK: true, bQ: true };
+let epSquare = null;
+let activePieceIds = new Set();
+let gameActive = false;
+let timeW = 300, timeB = 300;
+let timerInterval = null;
+
+const boardEl = document.getElementById('board');
+const cellsLayer = document.getElementById('cells-layer');
+const highlightsLayer = document.getElementById('highlights-layer');
+const piecesLayer = document.getElementById('pieces-layer');
+const startBtn = document.getElementById('start-btn');
+
+// Отрисовка клеток
+for(let r=0; r<8; r++) {
+  for(let c=0; c<8; c++) {
+    let cell = document.createElement('div');
+    cell.id = `cell-${r}-${c}`;
+    cell.className = (r+c)%2===0 ? 'cell-light' : 'cell-dark';
+    cellsLayer.appendChild(cell);
+  }
+}
+
+// Надежная привязка клика по кнопке "ИГРАТЬ"
+startBtn.addEventListener('click', startGame);
+
+// Обработка кликов по доске
+boardEl.addEventListener('pointerdown', (e) => {
+  if(!gameActive || turn !== 'white') return;
+  const rect = boardEl.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+  const c = Math.floor((x / rect.width) * 8);
+  const r = Math.floor((y / rect.height) * 8);
+  if (inBounds(r, c)) handleSquareClick(r, c);
+});
+
+function startGame() {
+  document.getElementById('modal-overlay').style.display = 'none';
+  document.getElementById('hud-elo').textContent = document.getElementById('elo-select').value;
+  
+  let timeTotal = parseInt(document.getElementById('time-select').value);
+  timeW = timeTotal; timeB = timeTotal;
+  updateTimers();
+  
+  turn = 'white'; gameActive = true;
+  castling = { wK: true, wQ: true, bK: true, bQ: true };
+  epSquare = null; selected = null; movesHighlight = [];
+  piecesLayer.innerHTML = ''; activePieceIds.clear();
+
+  const startPos = [
+    ['r','n','b','q','k','b','n','r'],
+    ['p','p','p','p','p','p','p','p'],
+    ['','','','','','','',''],
+    ['','','','','','','',''],
+    ['','','','','','','',''],
+    ['','','','','','','',''],
+    ['P','P','P','P','P','P','P','P'],
+    ['R','N','B','Q','K','B','N','R']
+  ];
+  
+  position = [];
+  let idCounter = 0;
+  for(let r=0; r<8; r++) {
+    let row = [];
+    for(let c=0; c<8; c++) {
+      if(startPos[r][c]) row.push({ t: startPos[r][c], id: 'p'+(idCounter++) });
+      else row.push(null);
+    }
+    position.push(row);
+  }
+
+  startTimerInterval();
+  renderPieces();
+  renderHighlights();
+}
+
+function endGame(title, subtitle) {
+  gameActive = false;
+  clearInterval(timerInterval);
+  document.getElementById('menu-title').textContent = title;
+  document.getElementById('menu-subtitle').textContent = subtitle;
+  setTimeout(() => { document.getElementById('modal-overlay').style.display = 'flex'; }, 1000);
+}
+
+function updateTimers() {
+  const format = s => `${Math.floor(s/60)}:${(s%60).toString().padStart(2,'0')}`;
+  document.getElementById('timer-w').textContent = format(timeW);
+  document.getElementById('timer-b').textContent = format(timeB);
+  document.getElementById('timer-w').className = 'timer ' + (turn==='white' ? 'active-timer':'');
+  document.getElementById('timer-b').className = 'timer ' + (turn==='black' ? 'active-timer':'');
+}
+
+function startTimerInterval() {
+  if(timerInterval) clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    if(!gameActive) return;
+    if(turn === 'white') {
+      timeW--; if(timeW <= 0) endGame("Время вышло!", "Черные победили.");
+    } else {
+      timeB--; if(timeB <= 0) endGame("Время вышло!", "Вы победили!");
+    }
+    updateTimers();
+  }, 1000);
+}
+
+function renderPieces() {
+  let currentIds = new Set();
+  for(let r=0; r<8; r++) {
+    for(let c=0; c<8; c++) {
+      let pObj = position[r][c];
+      if(pObj) {
+        currentIds.add(pObj.id);
+        let el = document.getElementById(pObj.id);
+        if(!el) {
+          el = document.createElement('div');
+          el.id = pObj.id;
+          el.className = 'piece ' + (isWhite(pObj.t) ? 'white-piece' : 'black-piece');
+          piecesLayer.appendChild(el);
+          activePieceIds.add(pObj.id);
+        }
+        
+        let isMoving = el.dataset.r !== String(r) || el.dataset.c !== String(c);
+        if(isMoving) {
+          el.style.zIndex = '100';
+          setTimeout(() => el.style.zIndex = '10', 350);
+        }
+        
+        el.dataset.r = r; el.dataset.c = c;
+        el.textContent = piecesChars[pObj.t];
+        el.style.transform = `translate(${c * 100}%, ${r * 100}%) translateZ(0)`;
+      }
+    }
+  }
+
+  activePieceIds.forEach(id => {
+    if(!currentIds.has(id)) {
+      let el = document.getElementById(id);
+      if(el) {
+        el.style.opacity = '0';
+        el.style.transform += ' scale(0.3)';
+        setTimeout(() => el.remove(), 300);
+      }
+      activePieceIds.delete(id);
+    }
+  });
+}
+
+function renderHighlights() {
+  highlightsLayer.innerHTML = '';
+  for(let r=0; r<8; r++) {
+    for(let c=0; c<8; c++) {
+      document.getElementById(`cell-${r}-${c}`).classList.remove('cell-selected');
+    }
+  }
+  
+  if(selected) document.getElementById(`cell-${selected[0]}-${selected[1]}`).classList.add('cell-selected');
+
+  movesHighlight.forEach(m => {
+    let div = document.createElement('div');
+    div.style.gridColumnStart = m[1] + 1;
+    div.style.gridRowStart = m[0] + 1;
+    div.style.display = 'flex';
+    
+    let inner = document.createElement('div');
+    if(position[m[0]][m[1]] || (epSquare && epSquare[0]===m[0] && epSquare[1]===m[1])) {
+      inner.className = 'move-capture';
+    } else {
+      inner.className = 'move-dot';
+    }
+    div.appendChild(inner);
+    highlightsLayer.appendChild(div);
+  });
+}
+
+function handleSquareClick(r, c) {
+  if(position[r][c] && isWhite(position[r][c].t)) {
+    selected = [r, c];
+    movesHighlight = getLegalMoves(position, r, c);
+    renderHighlights();
+  } else if(selected) {
+    let moves = getLegalMoves(position, selected[0], selected[1]);
+    if(moves.some(m => m[0] === r && m[1] === c)) {
+      executeMove(selected[0], selected[1], r, c);
+    } else {
+      selected = null; movesHighlight = []; renderHighlights();
+    }
+  }
+}
+
+function isWhite(p) { return p === p.toUpperCase(); }
+function inBounds(r,c) { return r>=0 && r<8 && c>=0 && c<8; }
+
+function getPseudo(b, r, c, attackMode = false) {
+  let pObj = b[r][c]; if(!pObj) return [];
+  let p = pObj.t; let moves = [];
+  let isW = isWhite(p); let dir = isW ? -1 : 1;
+
+  if(p.toLowerCase() === 'p') {
+    if(!attackMode && inBounds(r+dir, c) && !b[r+dir][c]) {
+      moves.push([r+dir, c]);
+      if((isW && r===6) || (!isW && r===1)) {
+        if(!b[r+2*dir][c]) moves.push([r+2*dir, c]);
+      }
+    }
+    [[r+dir, c-1], [r+dir, c+1]].forEach(([rr, cc]) => {
+      if(inBounds(rr, cc)) {
+        if(b[rr][cc] && isWhite(b[rr][cc].t) !== isW) moves.push([rr, cc]);
+        else if(!attackMode && epSquare && epSquare[0] === rr && epSquare[1] === cc) moves.push([rr, cc]);
+        else if(attackMode) moves.push([rr, cc]);
+      }
+    });
+  }
+
+  if(['r','q'].includes(p.toLowerCase())) {
+    [[1,0], [-1,0], [0,1], [0,-1]].forEach(d => {
+      for(let i=1; i<8; i++) {
+        let rr = r+d[0]*i, cc = c+d[1]*i;
+        if(!inBounds(rr,cc)) break;
+        if(!b[rr][cc]) moves.push([rr,cc]);
+        else { if(isWhite(b[rr][cc].t) !== isW || attackMode) moves.push([rr,cc]); break; }
+      }
+    });
+  }
+
+  if(['b','q'].includes(p.toLowerCase())) {
+    [[1,1], [1,-1], [-1,1], [-1,-1]].forEach(d => {
+      for(let i=1; i<8; i++) {
+        let rr = r+d[0]*i, cc = c+d[1]*i;
+        if(!inBounds(rr,cc)) break;
+        if(!b[rr][cc]) moves.push([rr,cc]);
+        else { if(isWhite(b[rr][cc].t) !== isW || attackMode) moves.push([rr,cc]); break; }
+      }
+    });
+  }
+
+  if(p.toLowerCase() === 'n') {
+    [[2,1], [2,-1], [-2,1], [-2,-1], [1,2], [1,-2], [-1,2], [-1,-2]].forEach(d => {
+      let rr = r+d[0], cc = c+d[1];
+      if(inBounds(rr,cc) && (!b[rr][cc] || isWhite(b[rr][cc].t) !== isW || attackMode)) moves.push([rr,cc]);
+    });
+  }
+
+  if(p.toLowerCase() === 'k') {
+    [[1,0], [-1,0], [0,1], [0,-1], [1,1], [1,-1], [-1,1], [-1,-1]].forEach(d => {
+      let rr = r+d[0], cc = c+d[1];
+      if(inBounds(rr,cc) && (!b[rr][cc] || isWhite(b[rr][cc].t) !== isW || attackMode)) moves.push([rr,cc]);
+    });
+    if(!attackMode && !inCheck(b, isW)) {
+      let row = isW ? 7 : 0;
+      if(r === row && c === 4) {
+        if(castling[isW ? 'wK' : 'bK'] && !b[row][5] && !b[row][6] && !isAttacked(b, row, 5, !isW) && !isAttacked(b, row, 6, !isW)) moves.push([row, 6]);
+        if(castling[isW ? 'wQ' : 'bQ'] && !b[row][3] && !b[row][2] && !b[row][1] && !isAttacked(b, row, 3, !isW) && !isAttacked(b, row, 2, !isW)) moves.push([row, 2]);
+      }
+    }
+  }
+  return moves;
+}
+
+function isAttacked(b, targetR, targetC, byWhite) {
+  for(let r=0; r<8; r++) {
+    for(let c=0; c<8; c++) {
+      if(b[r][c] && isWhite(b[r][c].t) === byWhite) {
+        if(getPseudo(b, r, c, true).some(m => m[0] === targetR && m[1] === targetC)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function inCheck(b, isW) {
+  let kr = -1, kc = -1;
+  for(let r=0; r<8; r++) {
+    for(let c=0; c<8; c++) {
+      if(b[r][c] && isWhite(b[r][c].t) === isW && b[r][c].t.toLowerCase() === 'k') { kr = r; kc = c; break; }
+    }
+  }
+  return kr !== -1 && isAttacked(b, kr, kc, !isW);
+}
+
+function getLegalMoves(b, r, c) {
+  let pseudo = getPseudo(b, r, c);
+  let legal = [];
+  let isW = isWhite(b[r][c].t);
+
+  for(let m of pseudo) {
+    let newB = b.map(row => [...row]); 
+    let tr = m[0], tc = m[1];
+    if(b[r][c].t.toLowerCase() === 'p' && tc !== c && !b[tr][tc]) newB[r][tc] = null; 
+    newB[tr][tc] = newB[r][c]; newB[r][c] = null;
+    if(!inCheck(newB, isW)) legal.push(m);
+  }
+  return legal;
+}
+
+function hasLegalMoves(isW) {
+  for(let r=0; r<8; r++) for(let c=0; c<8; c++) {
+    if(position[r][c] && isWhite(position[r][c].t) === isW) {
+      if(getLegalMoves(position, r, c).length > 0) return true;
+    }
+  }
+  return false;
+}
+
+function executeMove(r1, c1, r2, c2) {
+  let pObj = position[r1][c1];
+  let p = pObj.t;
+
+  if(p.toLowerCase() === 'k' && Math.abs(c2 - c1) > 1) {
+    if(c2 === 6) { position[r2][5] = position[r2][7]; position[r2][7] = null; }
+    if(c2 === 2) { position[r2][3] = position[r2][0]; position[r2][0] = null; }
+  }
+
+  if(p.toLowerCase() === 'p' && c1 !== c2 && !position[r2][c2]) position[r1][c2] = null;
+
+  position[r2][c2] = pObj;
+  position[r1][c1] = null;
+
+  if(p === 'P' && r2 === 0) pObj.t = 'Q';
+  if(p === 'p' && r2 === 7) pObj.t = 'q';
+
+  if(p === 'K') { castling.wK = false; castling.wQ = false; }
+  if(p === 'k') { castling.bK = false; castling.bQ = false; }
+  if(p === 'R' && c1 === 0) castling.wQ = false;
+  if(p === 'R' && c1 === 7) castling.wK = false;
+  if(p === 'r' && c1 === 0) castling.bQ = false;
+  if(p === 'r' && c1 === 7) castling.bK = false;
+
+  epSquare = (p.toLowerCase() === 'p' && Math.abs(r2 - r1) === 2) ? [(r1 + r2) / 2, c1] : null;
+
+  selected = null; movesHighlight = [];
+  turn = turn === 'white' ? 'black' : 'white';
+  
+  renderPieces();
+  renderHighlights();
+  updateTimers();
+
+  if(!hasLegalMoves(turn === 'white')) {
+    if(inCheck(position, turn === 'white')) endGame("Мат!", turn === 'white' ? "Черные победили." : "Вы победили!");
+    else endGame("Ничья!", "Пат на доске.");
+    return;
+  }
+
+  if(turn === 'black') setTimeout(aiMove, 400);
+}
+
+function aiMove() {
+  if(!gameActive) return;
+  let level = parseInt(document.getElementById('elo-select').value);
+  let all = [];
+  let values = { p:10, n:30, b:30, r:50, q:90, k:900 };
+
+  for(let r=0; r<8; r++) {
+    for(let c=0; c<8; c++) {
+      if(position[r][c] && !isWhite(position[r][c].t)) {
+        let moves = getLegalMoves(position, r, c);
+        moves.forEach(m => {
+          let score = 0;
+          let target = position[m[0]][m[1]];
+          if(target) score += values[target.t.toLowerCase()];
+          if((m[0]===3 || m[0]===4) && (m[1]===3 || m[1]===4)) score += 2;
+          score += Math.random() * (2000 / (level + 1)); 
+          all.push({ move: [r, c, m[0], m[1]], score: score });
+        });
+      }
+    }
+  }
+
+  if(all.length > 0) {
+    all.sort((a, b) => b.score - a.score);
+    let m = all[0].move;
+    executeMove(m[0], m[1], m[2], m[3]);
+  }
+}
+</script>
+</body>
+</html>
